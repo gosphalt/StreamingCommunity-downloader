@@ -9,12 +9,14 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import xml.etree.ElementTree as ET
 from urllib.parse import urljoin, urlparse
 
 import requests
 
 from app.core.domain_recovery import _resolves_to_public
+from app.core.ffmpeg_path import get_ffmpeg_exe
 from app.core.headers import sanitize_filename
 from app.core.paths import windows_path_problem
 from app.progress import DownloadCancelledError
@@ -152,6 +154,27 @@ def episode_path(output_dir: str, show: str, title: str, ext: str) -> str:
     return os.path.join(output_dir, folder, f"{name}.{ext}")
 
 
+def _tagged(source: str, show: str, title: str) -> str:
+    """Copy of source with the show as artist and album, and the episode as title.
+
+    Jellyfin's Music and Books libraries read these, not the folder names. A stream
+    copy, so no audio is re-encoded. If FFmpeg cannot write the tags the episode
+    is kept untagged: a missing tag must not fail a download.
+    """
+    out = os.path.join(os.path.dirname(source), "tagged" + os.path.splitext(source)[1])
+    cmd = [get_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", source, "-map", "0", "-c", "copy",
+           "-map_metadata", "0",
+           "-metadata", f"artist={show}", "-metadata", f"album_artist={show}",
+           "-metadata", f"album={show}", "-metadata", f"title={title}", "-metadata", "genre=Podcast",
+           out]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, timeout=600)
+    except (subprocess.SubprocessError, OSError) as e:
+        logger.warning("Podcast tags could not be written for %s: %s", title, e)
+        return source
+    return out
+
+
 def download_episode(audio_url: str, show: str, title: str, output_dir: str, temp_dir: str,
                      progress_factory=None, cancel_event=None) -> str:
     """Download one episode into output_dir and return the final path."""
@@ -176,6 +199,7 @@ def download_episode(audio_url: str, show: str, title: str, output_dir: str, tem
         finally:
             if bar is not None:
                 bar.close()
+    source = _tagged(source, show, title)
     final = episode_path(output_dir, show, title, ext)
     os.makedirs(os.path.dirname(final), exist_ok=True)
     # Staged as a dot-prefixed sibling, so a library scan never indexes a half-written file.

@@ -154,3 +154,31 @@ def test_a_cancel_writes_no_episode(net, tmp_path):
         podcasts.download_episode(url, "S", "T", str(tmp_path / "P"), str(tmp_path / "tmp"),
                                   cancel_event=cancel)
     assert not any(p.suffix == ".mp3" for p in (tmp_path / "P").rglob("*")) if (tmp_path / "P").exists() else True
+
+
+def test_an_episode_carries_the_show_and_the_title_as_tags(net, tmp_path, monkeypatch):
+    """Real FFmpeg: the tags are written into the audio, and the bytes are a stream copy."""
+    import subprocess
+    from app.core.ffmpeg_path import get_ffmpeg_exe
+    source = tmp_path / "in.mp3"
+    subprocess.run([get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=1",
+                    "-c:a", "libmp3lame", str(source)], check=True)
+    url = "https://cdn.example.com/p2.mp3"
+    net["responses"][url] = _Resp(body=source.read_bytes())
+    final = podcasts.download_episode(url, "Show & Co", "Puntata 2", str(tmp_path / "P"),
+                                      str(tmp_path / "tmp"))
+    info = subprocess.run([get_ffmpeg_exe(), "-i", final], capture_output=True, text=True).stderr
+    assert "artist" in info and "Show & Co" in info
+    assert "Puntata 2" in info and "Podcast" in info
+
+
+def test_an_episode_still_lands_when_the_tags_cannot_be_written(net, tmp_path, monkeypatch):
+    import subprocess
+    def broken(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, "ffmpeg")
+    monkeypatch.setattr(podcasts.subprocess, "run", broken)
+    url = "https://cdn.example.com/p2.mp3"
+    net["responses"][url] = _Resp(body=b"audio-bytes")
+    final = podcasts.download_episode(url, "Show", "Puntata 2", str(tmp_path / "P"), str(tmp_path / "tmp"))
+    with open(final, "rb") as f:
+        assert f.read() == b"audio-bytes"
