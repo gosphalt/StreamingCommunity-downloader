@@ -572,6 +572,27 @@ _V13_PODCAST_FOLLOWS = [
     """,
 ]
 
+_V14_YOUTUBE_FOLLOWS = [
+    # YouTube playlists followed for new videos. A playlist is followed once.
+    """
+    CREATE TABLE youtube_follow (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        playlist_id TEXT NOT NULL UNIQUE,
+        title       TEXT NOT NULL,
+        mode        TEXT NOT NULL CHECK (mode IN ('new', 'all')),
+        created_at  TEXT NOT NULL
+    )
+    """,
+    # Videos already handled for a follow: downloaded, or known when it began.
+    """
+    CREATE TABLE youtube_handled (
+        follow_id INTEGER NOT NULL REFERENCES youtube_follow(id),
+        video_id  TEXT NOT NULL,
+        PRIMARY KEY (follow_id, video_id)
+    )
+    """,
+]
+
 Migration = list[str] | Callable[[sqlite3.Connection, bool], None]
 
 MIGRATIONS: list[Migration] = [
@@ -588,6 +609,7 @@ MIGRATIONS: list[Migration] = [
     _V11_FAVORITES,
     _V12_DOWNLOAD_JOBS,
     _V13_PODCAST_FOLLOWS,
+    _V14_YOUTUBE_FOLLOWS,
 ]
 
 

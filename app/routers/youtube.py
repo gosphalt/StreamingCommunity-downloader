@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -9,6 +10,7 @@ from app import config
 from app.auth.deps import require
 from app.auth.permissions import Permission
 from app.core import youtube
+from app import youtube_follow
 from app.core.paths import validate_library_path
 
 logger = logging.getLogger(__name__)
@@ -63,3 +65,46 @@ def set_path(body: PathUpdate):
         raise HTTPException(status_code=400, detail=str(e))
     config.update_data({"youtube_dir": path})
     return {"path": path}
+
+
+class PlaylistFollow(BaseModel):
+    url: str = Field(min_length=1, max_length=2000)
+    # "new": only videos added from now on. "all": the whole playlist too.
+    mode: Literal["new", "all"]
+
+
+@router.get("/playlists", dependencies=CAN_DOWNLOAD)
+def list_playlists():
+    return {"playlists": youtube_follow.list_follows()}
+
+
+@router.get("/playlists/preview", dependencies=CAN_DOWNLOAD)
+async def preview_playlist(url: str = Query(..., min_length=1, max_length=2000)):
+    """Title and size of a playlist, for the confirmation before following it."""
+    list_id = youtube.playlist_id_from_link(url)
+    if not list_id:
+        raise HTTPException(status_code=400, detail="Il link non è una playlist YouTube")
+    try:
+        show = await asyncio.to_thread(youtube.playlist_entries, list_id)
+    except DownloadError as e:
+        logger.warning("YouTube playlist read failed: %s", e)
+        raise HTTPException(status_code=502, detail="YouTube non risponde o la playlist non è accessibile")
+    return {"playlist_id": show["playlist_id"], "title": show["title"], "count": len(show["entries"])}
+
+
+@router.post("/playlists", status_code=201, dependencies=CAN_DOWNLOAD)
+async def follow_playlist(body: PlaylistFollow):
+    try:
+        return await asyncio.to_thread(youtube_follow.follow, body.url, body.mode)
+    except youtube_follow.PlaylistError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except DownloadError as e:
+        logger.warning("YouTube playlist read failed: %s", e)
+        raise HTTPException(status_code=502, detail="YouTube non risponde o la playlist non è accessibile")
+
+
+@router.delete("/playlists/{follow_id}", dependencies=CAN_DOWNLOAD)
+def unfollow_playlist(follow_id: int):
+    if not youtube_follow.remove_follow(follow_id):
+        raise HTTPException(status_code=404, detail="Playlist non seguita")
+    return {"ok": True}

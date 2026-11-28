@@ -1132,12 +1132,14 @@ class JobManager:
             tmdb_id=tmdb_id,
         )
 
-    def submit_youtube(self, video_id: str, title: str, user_id: int = None) -> str:
+    def submit_youtube(self, video_id: str, title: str, user_id: int = None,
+                       batch_id: str = None, batch_kind: str = None, batch_label: str = None) -> str:
         from app.core.youtube import download_dir, download_youtube
 
-        # Not schedulable and not a batch: _build_call has no branch for it on purpose.
+        # Alone it is not schedulable; a playlist follow sends it in a batch so the list groups.
         job = self._make_job(title, "youtube", phases=["video", "done"],
-                             user_id=user_id, media_label=title, external_id=video_id)
+                             user_id=user_id, batch_id=batch_id, batch_kind=batch_kind,
+                             batch_label=batch_label, media_label=title, external_id=video_id)
         return self._submit_job(
             job, download_youtube,
             video_id, title,
@@ -1167,12 +1169,14 @@ class JobManager:
         )
 
     def submit_podcast_episode(self, audio_url: str, show: str, title: str, output_dir: str,
-                               user_id: int = None) -> str:
+                               user_id: int = None, batch_id: str = None,
+                               batch_kind: str = None, batch_label: str = None) -> str:
         from app.core.podcasts import download_episode
 
-        # A single audio file: not schedulable and not a batch, like a RaiPlay title.
+        # Not schedulable on its own; a follow sends it in a batch so the show groups.
         job = self._make_job(title, "podcast", phases=["video", "done"],
-                             user_id=user_id, media_label=show)
+                             user_id=user_id, batch_id=batch_id, batch_kind=batch_kind,
+                             batch_label=batch_label, media_label=show)
         return self._submit_job(
             job, download_episode,
             audio_url, show, title,

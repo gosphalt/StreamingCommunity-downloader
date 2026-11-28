@@ -33,12 +33,23 @@ def library(monkeypatch):
                         lambda: {"libraries": [{"type": "podcast", "path": "/lib/Podcast"}]})
 
 
+class _Calls(list):
+    """The submitted calls, with the batch fields each one was sent with."""
+
+    def __init__(self):
+        super().__init__()
+        self.batches = []
+
+
 @pytest.fixture
 def submitted(monkeypatch):
-    calls = []
+    calls = _Calls()
+    batches = calls.batches
 
-    def fake_submit(audio_url, show, title, output_dir, user_id=None):
+    def fake_submit(audio_url, show, title, output_dir, user_id=None, batch_id=None,
+                    batch_kind=None, batch_label=None):
         calls.append((title, audio_url, output_dir))
+        batches.append((batch_id, batch_kind, batch_label))
         return f"job-{len(calls)}"
     monkeypatch.setattr(job_manager, "submit_podcast_episode", fake_submit)
     return calls
@@ -188,3 +199,23 @@ def test_an_episode_job_writes_the_file_into_the_podcast_library(tmp_path, monke
     assert event.wait(15)
     assert done[job_id] == "done"
     assert (library / "Show" / "Puntata 2.mp3").read_bytes() == b"episode-audio"
+
+
+def test_a_shows_new_episodes_go_in_one_group_for_that_show(show, library, submitted):
+    row = podcast_watch.follow(FEED_URL, "new")
+    show["episodes"][0:0] = [_episode("e3", "Puntata 3"), _episode("e4", "Puntata 4")]
+    podcast_watch.poll_one(row)
+    ids = {b[0] for b in submitted.batches}
+    assert len(ids) == 1
+    assert submitted.batches[0][1:] == ("podcast", "Show")
+
+
+def test_a_later_group_reuses_the_show_id_only_once_the_last_one_closed(monkeypatch):
+    from app import downloads_notify
+    monkeypatch.setattr(downloads_notify, "_batches", {})
+    first = downloads_notify.stable_batch_id("podcast-7")
+    assert first == "podcast-7"
+    downloads_notify.register(first, kind="podcast", label="Show", expected=1, user_id=None)
+    assert downloads_notify.stable_batch_id("podcast-7") != "podcast-7"
+    downloads_notify.abandon(first, 1)
+    assert downloads_notify.stable_batch_id("podcast-7") == "podcast-7"

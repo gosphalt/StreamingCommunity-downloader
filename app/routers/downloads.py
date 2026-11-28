@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import uuid
 from datetime import datetime
 from typing import Literal, Optional
 
@@ -208,26 +207,7 @@ def _check_size(count: int, skipped: int = 0):
         )
 
 
-def _run_batch(kind: str, label: str, user_id: int | None, submits: list) -> dict:
-    """Register the batch, then submit. Never the other way round.
-
-    A job can fail in the instant it is created, and a result arriving before
-    its batch exists would be counted against nothing.
-    """
-    batch_id = uuid.uuid4().hex
-    downloads_notify.register(batch_id, kind=kind, label=label,
-                              expected=len(submits), user_id=user_id)
-    job_ids = []
-    for index, submit in enumerate(submits):
-        try:
-            job_ids.append(submit(batch_id))
-        except Exception:
-            logger.exception("Batch %s: submit failed for item %s", batch_id, index)
-            # Write off everything still unsubmitted, so the batch can close on
-            # the jobs that did start.
-            downloads_notify.abandon(batch_id, len(submits) - index)
-            break
-    return {"batch_id": batch_id, "job_ids": job_ids, "count": len(job_ids)}
+_run_batch = downloads_notify.run_batch
 
 
 def _missing_only(body, indices: list[int], present) -> tuple[list[int], int]:

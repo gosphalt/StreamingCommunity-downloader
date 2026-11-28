@@ -57,7 +57,7 @@ function _showYoutubeMode(on) {
   if (browse && on) browse.style.display = 'none';
   const filters = document.getElementById('search-filters');
   if (filters && on) filters.innerHTML = '';
-  if (on) loadYoutubePath();
+  if (on) { loadYoutubePath(); loadYoutubeFollows(); }
 }
 
 function setSource(src) {
@@ -759,6 +759,8 @@ async function doYoutubeSearch(q) {
   const container = document.getElementById('search-results');
   if (_ytAbort) _ytAbort.abort();
   _ytAbort = new AbortController();
+  // A playlist link is followed, not searched: the search would read it as a query.
+  if (/[?&]list=/.test(q) && !/[?&]v=/.test(q)) return previewYoutubePlaylist(q, container);
   container.innerHTML = '<div class="col-12 text-center text-secondary py-4">' +
     '<span class="spinner-border spinner-border-sm me-2"></span>Cerco su YouTube...</div>';
   try {
@@ -853,6 +855,8 @@ registerActions({
   'rp:back':       () => rpBack(),
   'yt:savePath':   () => saveYoutubePath(),
   'yt:lang':       (d, el) => saveYoutubeLang(el.value),
+  'yt:follow':     (d, el) => followYoutubePlaylist(d.url, el),
+  'yt:unfollow':   (d, el) => unfollowYoutubePlaylist(d.id, el),
   'search:source': d => setSource(d.source),
   'search:run':    () => doSearch(),
   'search:more':   () => loadMoreResults(),
@@ -906,3 +910,69 @@ registerPageHash('search', {
     renderSearchFilters();
   },
 });
+
+// ── YouTube playlists ───────────────────────────────────────────────────────
+
+async function previewYoutubePlaylist(url, container) {
+  container.innerHTML = '<div class="col-12 text-center text-secondary py-4">' +
+    '<span class="spinner-border spinner-border-sm me-2"></span>Leggo la playlist...</div>';
+  try {
+    const p = await api.get('/api/youtube/playlists/preview', {url}, {signal: _ytAbort.signal});
+    container.innerHTML = `
+      <div class="col-12"><div class="card card-body">
+        <div class="h5 mb-1">${escapeHtml(p.title)}</div>
+        <div class="text-secondary small mb-3">${p.count} video disponibili</div>
+        <button class="btn btn-primary align-self-start" data-action="yt:follow" data-url="${escapeHtml(url)}">
+          <i class="ti ti-bookmark-plus me-1"></i>Segui playlist</button>
+      </div></div>`;
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    container.innerHTML = '';
+    showToast(e.message || 'Impossibile leggere la playlist', 'danger');
+  }
+}
+
+async function followYoutubePlaylist(url, el) {
+  // The choice is made per playlist: the existing videos are downloaded only if asked for.
+  const archive = await scConfirm(
+    'Scaricare anche i video già presenti nella playlist?\n' +
+    'OK: tutti i video. Annulla: solo quelli aggiunti da ora.');
+  el.disabled = true;
+  try {
+    await api.post('/api/youtube/playlists', {url, mode: archive ? 'all' : 'new'});
+    showToast('Playlist seguita', 'success');
+    loadYoutubeFollows();
+  } catch (e) {
+    el.disabled = false;
+    showToast(e.message || 'Impossibile seguire la playlist', 'danger');
+  }
+}
+
+async function loadYoutubeFollows() {
+  const box = document.getElementById('yt-follows');
+  if (!box) return;
+  try {
+    const data = await api.get('/api/youtube/playlists');
+    box.innerHTML = data.playlists.length ? data.playlists.map(f => `
+      <div class="d-flex align-items-center justify-content-between gap-2 border-bottom py-1">
+        <span class="text-truncate">${escapeHtml(f.title)}
+          <span class="text-secondary">${f.mode === 'all' ? 'tutti i video' : 'solo nuovi'}</span></span>
+        <button class="btn btn-outline-danger btn-sm" data-action="yt:unfollow" data-id="${f.id}">
+          <i class="ti ti-bookmark-off"></i></button>
+      </div>`).join('') : '<span class="text-secondary">Nessuna playlist seguita.</span>';
+  } catch (e) {
+    box.innerHTML = '';
+  }
+}
+
+async function unfollowYoutubePlaylist(id, el) {
+  if (!await scConfirm('Smettere di seguire questa playlist?')) return;
+  el.disabled = true;
+  try {
+    await api.del(`/api/youtube/playlists/${id}`);
+    loadYoutubeFollows();
+  } catch (e) {
+    el.disabled = false;
+    showToast(e.message || 'Impossibile smettere di seguire', 'danger');
+  }
+}

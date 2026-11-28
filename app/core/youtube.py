@@ -59,6 +59,45 @@ def video_id_from_link(text: str) -> str | None:
     return candidate if is_video_id(candidate) else None
 
 
+_LIST_ID = re.compile(r"^[A-Za-z0-9_-]{10,64}$")
+# Entries YouTube keeps in a playlist but cannot serve: no video to download.
+_UNAVAILABLE = ("[Private video]", "[Deleted video]")
+
+
+def playlist_id_from_link(text: str) -> str | None:
+    """The playlist id in a YouTube link (its list= parameter), or None."""
+    text = (text or "").strip()
+    if "://" not in text:
+        text = "https://" + text
+    try:
+        url = urlparse(text)
+    except ValueError:
+        return None
+    if url.scheme not in ("http", "https") or url.hostname not in _HOSTS:
+        return None
+    candidate = parse_qs(url.query).get("list", [""])[0]
+    return candidate if _LIST_ID.match(candidate) else None
+
+
+def playlist_entries(list_id: str) -> dict:
+    """The playlist's title and its available videos, in the order it lists them.
+
+    Flat: no video is opened, so this costs one request per page of the list.
+    """
+    if not _LIST_ID.match(list_id or ""):
+        raise ValueError("Identificativo playlist non valido")
+    opts = {"quiet": True, "skip_download": True, "extract_flat": True}
+    info = yt_dlp.YoutubeDL(opts).extract_info(
+        f"https://www.youtube.com/playlist?list={list_id}", download=False)
+    entries = [e for e in info.get("entries") or []
+               if e and is_video_id(e.get("id", "")) and e.get("title") not in _UNAVAILABLE]
+    return {
+        "playlist_id": list_id,
+        "title": info.get("title") or list_id,
+        "entries": [_card(e) for e in entries],
+    }
+
+
 def default_dir() -> str:
     # Read per call: VIDEOS_DIR can be repointed (tests do), and a constant
     # would keep the path it had at import.

@@ -13,6 +13,7 @@ the path that bypassed the queue, and putting the aggregator there would tempt
 import logging
 import re
 import threading
+import uuid
 from dataclasses import dataclass, field
 
 from app.requests import notify
@@ -28,6 +29,8 @@ _BATCH_TITLES = {
     "season": ("Stagione completata", "Stagione completata con errori", "Stagione non scaricata"),
     "series": ("Serie completata", "Serie completata con errori", "Serie non scaricata"),
     "anime_all": ("Anime completato", "Anime completato con errori", "Anime non scaricato"),
+    "podcast": ("Podcast completato", "Podcast completato con errori", "Podcast non scaricato"),
+    "youtube_playlist": ("Playlist completata", "Playlist completata con errori", "Playlist non scaricata"),
 }
 
 
@@ -56,6 +59,42 @@ def register(batch_id: str, *, kind: str, label: str, expected: int, user_id: in
     """
     with _lock:
         _batches[batch_id] = _Batch(kind=kind, label=label, user_id=user_id, remaining=expected)
+
+
+def is_open(batch_id: str) -> bool:
+    with _lock:
+        return batch_id in _batches
+
+
+def stable_batch_id(key: str) -> str:
+    """An id that keeps a series' downloads in one group across polls.
+
+    It is reused only once the previous batch with that id has closed: a closed
+    batch has no jobs still pending, so its id can be registered again without
+    its counts mixing with the new ones.
+    """
+    return f"{key}-{uuid.uuid4().hex}" if is_open(key) else key
+
+
+def run_batch(kind: str, label: str, user_id: int | None, submits: list, batch_id: str | None = None) -> dict:
+    """Register the batch, then submit. Never the other way round.
+
+    A job can fail in the instant it is created, and a result arriving before
+    its batch exists would be counted against nothing.
+    """
+    batch_id = batch_id or uuid.uuid4().hex
+    register(batch_id, kind=kind, label=label, expected=len(submits), user_id=user_id)
+    job_ids = []
+    for index, submit in enumerate(submits):
+        try:
+            job_ids.append(submit(batch_id))
+        except Exception:
+            logger.exception("Batch %s: submit failed for item %s", batch_id, index)
+            # Write off everything still unsubmitted, so the batch can close on
+            # the jobs that did start.
+            abandon(batch_id, len(submits) - index)
+            break
+    return {"batch_id": batch_id, "job_ids": job_ids, "count": len(job_ids)}
 
 
 def abandon(batch_id: str, count: int):

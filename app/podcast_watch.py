@@ -43,17 +43,32 @@ def follow(feed_url: str, mode: str) -> dict:
 
 
 def poll_one(follow_row: dict) -> int:
-    """Download the episodes of one follow that are not handled yet. Returns how many."""
+    """Download the episodes of one follow that are not handled yet. Returns how many.
+
+    They go in one batch, so the show's episodes group together in the queue.
+    """
+    from app import downloads_notify
     from app.jobs import job_manager
     library = podcast_library()
     show = podcasts.feed(follow_row["feed_url"])
     handled = podcast_store.handled(follow_row["id"])
     fresh = [e for e in show["episodes"] if e["guid"] not in handled]
+    if not fresh:
+        return 0
+
+    def submit(episode):
+        def run(batch_id):
+            job_id = job_manager.submit_podcast_episode(
+                episode["audio_url"], show["title"], episode["title"], library,
+                batch_id=batch_id, batch_kind="podcast", batch_label=show["title"])
+            podcast_store.mark_handled(follow_row["id"], [episode["guid"]])
+            return job_id
+        return run
+
     # Oldest first, so the library's order matches the order they were published in.
-    for episode in reversed(fresh):
-        job_manager.submit_podcast_episode(episode["audio_url"], show["title"], episode["title"],
-                                           library)
-        podcast_store.mark_handled(follow_row["id"], [episode["guid"]])
+    batch_id = downloads_notify.stable_batch_id(f"podcast-{follow_row['id']}")
+    downloads_notify.run_batch("podcast", show["title"], None,
+                               [submit(e) for e in reversed(fresh)], batch_id=batch_id)
     return len(fresh)
 
 
