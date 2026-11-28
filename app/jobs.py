@@ -1166,6 +1166,22 @@ class JobManager:
             cancel_event=job.cancel_event,
         )
 
+    def submit_podcast_episode(self, audio_url: str, show: str, title: str, output_dir: str,
+                               user_id: int = None) -> str:
+        from app.core.podcasts import download_episode
+
+        # A single audio file: not schedulable and not a batch, like a RaiPlay title.
+        job = self._make_job(title, "podcast", phases=["video", "done"],
+                             user_id=user_id, media_label=show)
+        return self._submit_job(
+            job, download_episode,
+            audio_url, show, title,
+            output_dir=output_dir,
+            temp_dir=_tmp_dir(job),
+            progress_factory=self._make_progress_factory(job),
+            cancel_event=job.cancel_event,
+        )
+
     def submit_episode(self, tv_id: int, eps: list[dict], ep_index: int, domain: str,
                        token: str, tv_name: str, season: int, year: str = None,
                        schedule_id: str = None,

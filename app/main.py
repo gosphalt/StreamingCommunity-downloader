@@ -25,6 +25,7 @@ from app import job_store
 from app.jobs import job_manager
 from app.requests import router as requests_router, service as requests_service
 from app.watches import poller as watch_poller, router as watches_router
+from app import podcast_watch
 from app.schedule import ScheduleStore
 from app.config import SCHEDULE_FILE
 from app.mcp import server as mcp_http
@@ -32,6 +33,7 @@ from app.routers import (
     domain, search, home, tv, downloads, progress, files, images, anime, notification_channels,
     metadata as metadata_router, download_hooks, library as library_router, mcp as mcp_router,
     favorites, youtube as youtube_router, raiplay as raiplay_router,
+    podcasts as podcasts_router,
 )
 
 logging.basicConfig(
@@ -184,6 +186,7 @@ async def lifespan(app: FastAPI):
     # anything in it, and both sleep before their first pass so the lifespan
     # never does network I/O.
     domain_task = asyncio.create_task(domain_recovery.domain_watch_loop())
+    podcast_task = asyncio.create_task(podcast_watch.podcast_poll_loop())
     try:
         # Always running, whatever the switch says: the endpoint reads the
         # switch per request, so turning MCP on or off needs no restart.
@@ -192,6 +195,7 @@ async def lifespan(app: FastAPI):
     finally:
         poller_task.cancel()
         domain_task.cancel()
+        podcast_task.cancel()
 
 
 app = FastAPI(title="StreamingCommunity Web Panel", version=__version__, lifespan=lifespan)
@@ -234,6 +238,7 @@ app.include_router(images.router)
 app.include_router(anime.router)
 app.include_router(youtube_router.router)
 app.include_router(raiplay_router.router)
+app.include_router(podcasts_router.router)
 
 
 @app.get("/", response_class=HTMLResponse)

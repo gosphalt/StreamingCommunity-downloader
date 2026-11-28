@@ -549,6 +549,29 @@ _V12_DOWNLOAD_JOBS = [
 ]
 
 
+_V13_PODCAST_FOLLOWS = [
+    # Podcasts followed for new episodes. A feed is followed once, so its link is unique.
+    """
+    CREATE TABLE podcast_follow (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        feed_url   TEXT NOT NULL UNIQUE,
+        title      TEXT NOT NULL,
+        author     TEXT NOT NULL DEFAULT '',
+        artwork    TEXT NOT NULL DEFAULT '',
+        mode       TEXT NOT NULL CHECK (mode IN ('new', 'all')),
+        created_at TEXT NOT NULL
+    )
+    """,
+    # Episodes already handled for a follow: downloaded, or known from the start.
+    """
+    CREATE TABLE podcast_episode (
+        follow_id INTEGER NOT NULL REFERENCES podcast_follow(id),
+        guid      TEXT NOT NULL,
+        PRIMARY KEY (follow_id, guid)
+    )
+    """,
+]
+
 Migration = list[str] | Callable[[sqlite3.Connection, bool], None]
 
 MIGRATIONS: list[Migration] = [
@@ -564,6 +587,7 @@ MIGRATIONS: list[Migration] = [
     _V10_LIBRARY_FOLDERS,
     _V11_FAVORITES,
     _V12_DOWNLOAD_JOBS,
+    _V13_PODCAST_FOLLOWS,
 ]
 
 

@@ -159,8 +159,8 @@ async def set_hosts(body: HostsUpdate):
 
 
 class LibraryItem(BaseModel):
-    # music and book are listed for reference only: the panel downloads no music or books.
-    type: Literal["film", "tv", "anime", "music", "book"]
+    # music and book are listed for reference only; podcast is a library the panel downloads into.
+    type: Literal["film", "tv", "anime", "music", "book", "podcast"]
     path: str
 
 
