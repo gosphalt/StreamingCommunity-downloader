@@ -596,6 +596,8 @@ def resolve(request: models.Request) -> Resolution:
         subtitle_languages=request.subtitle_languages,
         strict_audio=True,
     )
+    # An episode a followed series asked for goes next in line, ahead of the queue.
+    first = request.watch_id is not None
 
     try:
         if request.source == "animeunity":
@@ -607,7 +609,7 @@ def resolve(request: models.Request) -> Resolution:
             def submit():
                 return job_manager.submit_anime_episode(
                     request.external_id, episode, request.title,
-                    anime_type=request.anime_type or "tv", **common,
+                    anime_type=request.anime_type or "tv", first=first, **common,
                 )
 
             return Resolution(available=available, submit=submit)
@@ -648,7 +650,7 @@ def resolve(request: models.Request) -> Resolution:
         def submit():
             return job_manager.submit_episode(
                 int(request.external_id), episodes, index, domain, token,
-                request.title, request.season or 1, tmdb_id=tmdb_id, **common,
+                request.title, request.season or 1, tmdb_id=tmdb_id, first=first, **common,
             )
 
         return Resolution(available=available, submit=submit)

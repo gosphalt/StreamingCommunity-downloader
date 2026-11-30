@@ -131,6 +131,7 @@ _JOB_BOUND_KWARGS = ("temp_dir", "progress_factory", "cancel_event")
 _RESUME_FIELDS = (
     "title", "type", "phases", "user_id", "media_label", "year", "season",
     "episode_number", "external_id", "batch_id", "batch_kind", "batch_label", "tmp_id",
+    "priority",
 )
 
 
@@ -348,6 +349,11 @@ class DownloadSlots:
                         changed.append(j)
             self._changed()
             return changed
+
+    def top_priority(self) -> int:
+        """A priority above every job waiting now, so a job given it is next in line."""
+        with self._cond:
+            return max((j.priority for j in self._line), default=0) + 1
 
     def enqueue(self, job: "DownloadJob", on_queued=None, on_grant=None) -> None:
         """Give a job its place in the line. Done at submit, not when its thread
@@ -1201,7 +1207,7 @@ class JobManager:
                        strict_audio: bool = False,
                        user_id: int = None, batch_id: str = None,
                        batch_kind: str = None, batch_label: str = None,
-                       tmdb_id: int = None) -> str:
+                       tmdb_id: int = None, first: bool = False) -> str:
         from app.core.tv import download_episode, fmt_ep
 
         ep = eps[ep_index]
@@ -1212,6 +1218,8 @@ class JobManager:
                              batch_label=batch_label, media_label=tv_name, year=year,
                              season=season, episode_number=str(ep["n"]),
                              external_id=str(tv_id))
+        if first:
+            job.priority = self._slots.top_priority()
         return self._submit_job(
             job, download_episode,
             tv_id, eps, ep_index, domain, token, tv_name, season,
@@ -1236,7 +1244,8 @@ class JobManager:
                              subtitle_languages: list[str] = None,
                              strict_audio: bool = False, library: str = "anime",
                              user_id: int = None, batch_id: str = None,
-                             batch_kind: str = None, batch_label: str = None) -> str:
+                             batch_kind: str = None, batch_label: str = None,
+                             first: bool = False) -> str:
         from app.core.animeunity import download_anime_episode
 
         ep_num = episode.get("number", "?")
@@ -1246,6 +1255,8 @@ class JobManager:
                              user_id=user_id, batch_id=batch_id, batch_kind=batch_kind,
                              batch_label=batch_label, media_label=anime_name, year=year,
                              episode_number=str(ep_num), external_id=str(anime_id))
+        if first:
+            job.priority = self._slots.top_priority()
         return self._submit_job(
             job, download_anime_episode,
             anime_id, episode, anime_name, anime_type,

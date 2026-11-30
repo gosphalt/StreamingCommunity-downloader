@@ -188,7 +188,7 @@ def _submit_direct(watch: models.Watch, season, number) -> str:
             if str(episode.get("number")) == wanted:
                 return job_manager.submit_anime_episode(
                     watch.external_id, episode, watch.title,
-                    anime_type=watch.anime_type or "tv", **common,
+                    anime_type=watch.anime_type or "tv", first=True, **common,
                 )
         raise RuntimeError(f"episodio {wanted} non più presente su AnimeUnity")
 
@@ -203,7 +203,8 @@ def _submit_direct(watch: models.Watch, season, number) -> str:
     for index, episode in enumerate(episodes or []):
         if str(episode["n"]) == str(number):
             return job_manager.submit_episode(
-                tv_id, episodes, index, domain, token, watch.title, season or 1, **common,
+                tv_id, episodes, index, domain, token, watch.title, season or 1, first=True,
+                **common,
             )
     raise RuntimeError(f"episodio S{season}E{number} non più presente sulla fonte")
 
