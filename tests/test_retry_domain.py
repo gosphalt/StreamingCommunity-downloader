@@ -41,6 +41,25 @@ def _flaky_once(seen, error):
     return fn
 
 
+def test_an_attempt_runs_on_the_current_domain_not_the_one_it_was_started_with(monkeypatch):
+    """The move happens inside the slot, before every attempt, not while waiting."""
+    from app import jobs
+    monkeypatch.setattr(jobs, "AUTO_RETRIES", 1)
+    monkeypatch.setattr(jobs, "AUTO_RETRY_DELAY", 0)
+    monkeypatch.setattr(JobManager, "_on_current_domain",
+                        staticmethod(lambda fn, args: ("new.example",)))
+    seen = []
+    jm = JobManager()
+    try:
+        job = jm._make_job("Film", "film")
+        jm._run_download(job, _flaky_once(seen, RuntimeError("Failed to resolve")), "old.example",
+                         temp_dir="tmp/x", progress_factory=None, cancel_event=job.cancel_event)
+        assert seen == ["new.example", "new.example"]
+        assert job.status == "done"
+    finally:
+        jm._executor.shutdown(wait=False)
+
+
 def test_an_automatic_retry_moves_to_the_current_domain(monkeypatch):
     from app import jobs
     monkeypatch.setattr(jobs, "AUTO_RETRIES", 1)
@@ -53,7 +72,7 @@ def test_an_automatic_retry_moves_to_the_current_domain(monkeypatch):
         job = jm._make_job("Film", "film")
         jm._run_download(job, _flaky_once(seen, RuntimeError("Failed to resolve")), "old.example",
                          temp_dir="tmp/x", progress_factory=None, cancel_event=job.cancel_event)
-        assert seen == ["old.example", "new.example"]
+        assert seen == ["new.example", "new.example"]
         assert job.status == "done"
     finally:
         jm._executor.shutdown(wait=False)

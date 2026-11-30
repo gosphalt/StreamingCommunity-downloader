@@ -889,18 +889,6 @@ class JobManager:
                     self._emit(job, {"type": "error", "message": "Annullato"})
                     return
                 job.retry_at = None
-                # The source may have rotated while we waited: aim the retry at the
-                # domain configured now. If it cannot be reached yet, the old
-                # arguments stay and the next failure is retried as before.
-                try:
-                    moved = self._on_current_domain(fn, args)
-                    if moved is not args:
-                        # Segments fetched from the old domain are not trusted: start over.
-                        shutil.rmtree(_tmp_dir(job), ignore_errors=True)
-                    args = moved
-                except Exception:
-                    logger.warning("Job %s: cannot move the retry to the current domain yet",
-                                   job.job_id, exc_info=True)
                 if "progress_factory" in kwargs:
                     # The factory carries byte totals from phase to phase; the
                     # failed attempt's must not count toward the new one.
@@ -932,6 +920,25 @@ class JobManager:
             # season's episode list, for a batch) is kept just for those.
             job.call = None
 
+    def _rebased(self, job: DownloadJob, fn, args):
+        """The arguments aimed at the source domain configured now.
+
+        Runs inside the download slot, before the attempt: a job restored after a
+        restart still carries the domain it was started with, and rotated sources
+        are reached one download at a time, not by every waiting job at once. If
+        the new domain cannot be reached yet, the old arguments are used and the
+        attempt fails and is retried as before.
+        """
+        try:
+            moved = self._on_current_domain(fn, args)
+        except Exception:
+            logger.warning("Job %s: cannot move to the current domain yet", job.job_id, exc_info=True)
+            return args
+        if moved is not args:
+            # Segments fetched from the old domain are not trusted: start over.
+            shutil.rmtree(_tmp_dir(job), ignore_errors=True)
+        return moved
+
     def _attempt(self, job: DownloadJob, fn, args, kwargs) -> bool:
         """Run the download once. True when it failed and should run again."""
         if not self._slots.acquire(job, on_queued=self._announce_queued):
@@ -945,7 +952,7 @@ class JobManager:
             self._broadcast({"type": "job_status", "job_id": job.job_id, "status": "running"})
 
             try:
-                result = fn(*args, **kwargs)
+                result = fn(*self._rebased(job, fn, args), **kwargs)
                 job.status = "done"
                 job.output_path = result
                 # run_seconds is set by _finish(), which runs after this event, so compute it here too.
