@@ -154,14 +154,12 @@ def episode_path(output_dir: str, show: str, title: str, ext: str) -> str:
     return os.path.join(output_dir, folder, f"{name}.{ext}")
 
 
-def _tagged(source: str, show: str, title: str) -> str:
-    """Copy of source with the show as artist and album, and the episode as title.
+def write_tags(source: str, out: str, show: str, title: str) -> bool:
+    """Write source to out with the show as artist and album, and the episode as title.
 
-    Jellyfin's Music and Books libraries read these, not the folder names. A stream
-    copy, so no audio is re-encoded. If FFmpeg cannot write the tags the episode
-    is kept untagged: a missing tag must not fail a download.
+    Jellyfin's Music and Books libraries read these, not folder names. A stream
+    copy, so no audio is re-encoded. Returns False when FFmpeg cannot write them.
     """
-    out = os.path.join(os.path.dirname(source), "tagged" + os.path.splitext(source)[1])
     cmd = [get_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", source, "-map", "0", "-c", "copy",
            "-map_metadata", "0",
            "-metadata", f"artist={show}", "-metadata", f"album_artist={show}",
@@ -171,8 +169,17 @@ def _tagged(source: str, show: str, title: str) -> str:
         subprocess.run(cmd, check=True, capture_output=True, timeout=600)
     except (subprocess.SubprocessError, OSError) as e:
         logger.warning("Podcast tags could not be written for %s: %s", title, e)
-        return source
-    return out
+        return False
+    return True
+
+
+def _tagged(source: str, show: str, title: str) -> str:
+    """The episode with its tags, or the untagged source when they cannot be written.
+
+    A missing tag must not fail a download.
+    """
+    out = os.path.join(os.path.dirname(source), "tagged" + os.path.splitext(source)[1])
+    return out if write_tags(source, out, show, title) else source
 
 
 def download_episode(audio_url: str, show: str, title: str, output_dir: str, temp_dir: str,
